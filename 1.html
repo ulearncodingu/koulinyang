@@ -1,0 +1,481 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+
+<head>
+  <meta charset="UTF-8">
+  <title>浪漫星系-行星轨道效果</title>
+  <style>
+    * {
+      margin: 0;
+      padding: 0;
+      box-sizing: border-box;
+    }
+
+    body {
+      overflow: hidden;
+      background: #000;
+    }
+
+    #canvas-container {
+      position: fixed;
+      left: 0;
+      top: 0;
+      width: 100vw;
+      height: 100vh;
+    }
+
+    /* 星空背景 */
+    .stars {
+      position: fixed;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+    }
+
+    .star {
+      position: absolute;
+      background: white;
+      border-radius: 50%;
+      animation: twinkle 3s infinite;
+    }
+
+    @keyframes twinkle {
+
+      0%,
+      100% {
+        opacity: 0.3;
+      }
+
+      50% {
+        opacity: 1;
+      }
+    }
+
+    /* 流星效果 */
+    .meteor {
+      position: absolute;
+      width: 2px;
+      height: 2px;
+      background: white;
+      border-radius: 50%;
+      box-shadow: 0 0 10px 2px rgba(255, 255, 255, 0.8);
+      animation: meteor-fall linear;
+    }
+
+    .meteor::before {
+      content: '';
+      position: absolute;
+      top: 0;
+      right: 0;
+      width: 80px;
+      height: 2px;
+      background: linear-gradient(to right, rgba(255, 255, 255, 0.8), transparent);
+      transform-origin: right;
+    }
+
+    @keyframes meteor-fall {
+      0% {
+        transform: translate(0, 0) rotate(-45deg);
+        opacity: 1;
+      }
+
+      100% {
+        transform: translate(-500px, 500px) rotate(-45deg);
+        opacity: 0;
+      }
+    }
+
+    /* 旋转文字容器 */
+    .text-orbit {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      width: 100%;
+      height: 100%;
+      pointer-events: none;
+      z-index: 100;
+    }
+
+    .text-char {
+      position: absolute;
+      font-size: 42px;
+      font-weight: bold;
+      font-family: 'Microsoft YaHei', '微软雅黑', sans-serif;
+      text-shadow: 0 0 20px rgba(255, 255, 255, 0.8), 0 0 40px rgba(255, 255, 255, 0.4);
+      animation: char-glow 2s ease-in-out infinite;
+    }
+
+    @keyframes char-glow {
+
+      0%,
+      100% {
+        text-shadow: 0 0 20px rgba(255, 255, 255, 0.8), 0 0 40px rgba(255, 255, 255, 0.4);
+        transform: scale(1);
+      }
+
+      50% {
+        text-shadow: 0 0 30px rgba(255, 255, 255, 1), 0 0 60px rgba(255, 255, 255, 0.6);
+        transform: scale(1.1);
+      }
+    }
+  </style>
+</head>
+
+<body>
+  <div class="stars" id="stars"></div>
+  <div id="canvas-container"></div>
+  <div class="text-orbit" id="text-orbit"></div>
+
+  <!-- 引入 Three.js 库 -->
+  <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/build/three.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/three@0.132.2/examples/js/controls/OrbitControls.js"></script>
+  <script>
+    // 创建星空背景
+    const starsContainer = document.getElementById('stars');
+    for (let i = 0; i < 200; i++) {
+      const star = document.createElement('div');
+      star.className = 'star';
+      star.style.left = Math.random() * 100 + '%';
+      star.style.top = Math.random() * 100 + '%';
+      star.style.width = star.style.height = (Math.random() * 2 + 1) + 'px';
+      star.style.animationDelay = Math.random() * 3 + 's';
+      starsContainer.appendChild(star);
+    }
+
+    // 创建流星效果
+    function createMeteor() {
+      const meteor = document.createElement('div');
+      meteor.className = 'meteor';
+      meteor.style.left = Math.random() * 100 + '%';
+      meteor.style.top = Math.random() * 50 + '%';
+      meteor.style.animationDuration = (1 + Math.random() * 2) + 's';
+      starsContainer.appendChild(meteor);
+
+      setTimeout(() => {
+        meteor.remove();
+      }, 3000);
+    }
+
+    // 每隔一段时间创建流星（增加频率）
+    setInterval(() => {
+      createMeteor();
+      if (Math.random() > 0.3) {
+        setTimeout(() => createMeteor(), 500);
+      }
+    }, 1200);
+
+    // 初始创建更多流星
+    for (let i = 0; i < 8; i++) {
+      setTimeout(() => createMeteor(), i * 300);
+    }
+
+    // 创建旋转文字（将在3D场景初始化后设置）
+    const textOrbit = document.getElementById('text-orbit');
+    const message = '寇灵艳要天天开心天天快乐';
+    const colors = ['#ff6b9d', '#ffd700', '#6bddff', '#9d6bff', '#ff9d6b', '#6bff9d'];
+    const textChars = [];
+    let textCharObjects = [];
+
+    // 初始化场景、相机、渲染器
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 1000);
+    const renderer = new THREE.WebGLRenderer({
+      antialias: true,
+      alpha: true,
+      canvas: document.createElement('canvas')
+    });
+    renderer.setSize(window.innerWidth, window.innerHeight);
+    renderer.setPixelRatio(window.devicePixelRatio);
+    document.getElementById('canvas-container').appendChild(renderer.domElement);
+
+    // 创建中心太阳（多层发光效果）
+    const sunGroup = new THREE.Group();
+
+    // 核心球体
+    const sunCore = new THREE.Mesh(
+      new THREE.SphereGeometry(1.5, 32, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xffaa00,
+        transparent: true,
+        opacity: 1
+      })
+    );
+    sunGroup.add(sunCore);
+
+    // 第一层光晕
+    const glow1 = new THREE.Mesh(
+      new THREE.SphereGeometry(1.8, 32, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xffdd00,
+        transparent: true,
+        opacity: 0.4
+      })
+    );
+    sunGroup.add(glow1);
+
+    // 第二层光晕
+    const glow2 = new THREE.Mesh(
+      new THREE.SphereGeometry(2.2, 32, 32),
+      new THREE.MeshBasicMaterial({
+        color: 0xffff00,
+        transparent: true,
+        opacity: 0.2
+      })
+    );
+    sunGroup.add(glow2);
+
+    scene.add(sunGroup);
+
+    // 创建轨道环
+    const orbits = [];
+    const orbitRadii = [4, 6, 8, 10, 13, 16];
+    const orbitColors = [0xff6b9d, 0x9d6bff, 0x6bddff, 0x6bff9d, 0xffdd6b, 0xff9d6b];
+
+    orbitRadii.forEach((radius, index) => {
+      const orbitGeometry = new THREE.RingGeometry(radius - 0.02, radius + 0.02, 128);
+      const orbitMaterial = new THREE.MeshBasicMaterial({
+        color: orbitColors[index],
+        transparent: true,
+        opacity: 0.3,
+        side: THREE.DoubleSide
+      });
+      const orbit = new THREE.Mesh(orbitGeometry, orbitMaterial);
+      orbit.rotation.x = Math.PI / 2;
+      scene.add(orbit);
+      orbits.push(orbit);
+    });
+
+    // 创建行星系统
+    const planets = [];
+    const planetData = [
+      { radius: 4, size: 0.3, color: 0xff6b9d, speed: 0.02, moons: 0 },
+      { radius: 6, size: 0.4, color: 0x9d6bff, speed: 0.015, moons: 1 },
+      { radius: 8, size: 0.5, color: 0x6bddff, speed: 0.012, moons: 2 },
+      { radius: 10, size: 0.45, color: 0x6bff9d, speed: 0.01, moons: 1 },
+      { radius: 13, size: 0.7, color: 0xffdd6b, speed: 0.008, moons: 3 },
+      { radius: 16, size: 0.6, color: 0xff9d6b, speed: 0.006, moons: 2 }
+    ];
+
+    planetData.forEach((data, index) => {
+      const planetGroup = new THREE.Group();
+
+      // 行星本体
+      const planet = new THREE.Mesh(
+        new THREE.SphereGeometry(data.size, 32, 32),
+        new THREE.MeshBasicMaterial({
+          color: data.color,
+          transparent: true,
+          opacity: 0.9
+        })
+      );
+
+      // 行星光晕
+      const planetGlow = new THREE.Mesh(
+        new THREE.SphereGeometry(data.size * 1.3, 32, 32),
+        new THREE.MeshBasicMaterial({
+          color: data.color,
+          transparent: true,
+          opacity: 0.3
+        })
+      );
+
+      planetGroup.add(planet);
+      planetGroup.add(planetGlow);
+
+      // 添加卫星
+      const moons = [];
+      for (let i = 0; i < data.moons; i++) {
+        const moonRadius = data.size * 1.5 + i * 0.5;
+        const moon = new THREE.Mesh(
+          new THREE.SphereGeometry(0.1, 16, 16),
+          new THREE.MeshBasicMaterial({
+            color: 0xffffff,
+            transparent: true,
+            opacity: 0.8
+          })
+        );
+        moons.push({
+          mesh: moon,
+          radius: moonRadius,
+          angle: Math.random() * Math.PI * 2,
+          speed: 0.03 + Math.random() * 0.02
+        });
+        planetGroup.add(moon);
+      }
+
+      scene.add(planetGroup);
+      planets.push({
+        group: planetGroup,
+        planet: planet,
+        glow: planetGlow,
+        radius: data.radius,
+        angle: Math.random() * Math.PI * 2,
+        speed: data.speed,
+        moons: moons
+      });
+    });
+
+    // 创建星尘粒子带
+    const stardustParticles = [];
+    for (let i = 0; i < 1500; i++) {
+      const radius = 3 + Math.random() * 15;
+      const angle = Math.random() * Math.PI * 2;
+      const height = (Math.random() - 0.5) * 2;
+      const size = 0.02 + Math.random() * 0.08;
+
+      const particle = new THREE.Mesh(
+        new THREE.SphereGeometry(size, 8, 8),
+        new THREE.MeshBasicMaterial({
+          color: new THREE.Color().setHSL(Math.random(), 0.5, 0.7),
+          transparent: true,
+          opacity: 0.4 + Math.random() * 0.4
+        })
+      );
+
+      particle.position.set(
+        radius * Math.cos(angle),
+        height,
+        radius * Math.sin(angle)
+      );
+
+      scene.add(particle);
+      stardustParticles.push({
+        mesh: particle,
+        radius,
+        angle,
+        height,
+        speed: 0.001 + Math.random() * 0.003
+      });
+    }
+
+    // 创建3D文字精灵在最外层轨道上
+    const outerOrbitRadius = 16; // 最外层轨道半径
+    const textSprites = [];
+    const colorValues = [0xff6b9d, 0xffd700, 0x6bddff, 0x9d6bff, 0xff9d6b, 0x6bff9d];
+
+    message.split('').forEach((char, index) => {
+      // 创建canvas来绘制文字
+      const canvas = document.createElement('canvas');
+      const context = canvas.getContext('2d');
+      canvas.width = 128;
+      canvas.height = 128;
+
+      // 绘制文字
+      context.font = 'Bold 80px Microsoft YaHei';
+      context.fillStyle = colors[index % colors.length];
+      context.textAlign = 'center';
+      context.textBaseline = 'middle';
+      context.shadowColor = 'rgba(255, 255, 255, 0.8)';
+      context.shadowBlur = 20;
+      context.fillText(char, 64, 64);
+
+      // 创建纹理和精灵
+      const texture = new THREE.CanvasTexture(canvas);
+      const spriteMaterial = new THREE.SpriteMaterial({
+        map: texture,
+        transparent: true,
+        opacity: 0.9
+      });
+      const sprite = new THREE.Sprite(spriteMaterial);
+      sprite.scale.set(1.5, 1.5, 1);
+
+      const angle = (index / message.length) * Math.PI * 2;
+
+      scene.add(sprite);
+      textSprites.push({
+        sprite: sprite,
+        angle: angle,
+        speed: 0.006
+      });
+    });
+
+    // 相机位置
+    camera.position.set(0, 12, 25);
+    camera.lookAt(0, 0, 0);
+
+    // 动画循环
+    let time = 0;
+    function animate() {
+      requestAnimationFrame(animate);
+      time += 0.01;
+
+      // 更新3D文字位置（跟随最外层轨道）
+      textSprites.forEach(textObj => {
+        textObj.angle += textObj.speed;
+        textObj.sprite.position.set(
+          outerOrbitRadius * Math.cos(textObj.angle),
+          0,
+          outerOrbitRadius * Math.sin(textObj.angle)
+        );
+        // 让文字始终面向相机
+        textObj.sprite.lookAt(camera.position);
+      });
+
+      // 太阳脉动效果
+      const pulse = 1 + Math.sin(time * 2) * 0.05;
+      sunCore.scale.set(pulse, pulse, pulse);
+      glow1.scale.set(pulse * 1.1, pulse * 1.1, pulse * 1.1);
+      glow2.scale.set(pulse * 1.2, pulse * 1.2, pulse * 1.2);
+      sunGroup.rotation.y += 0.002;
+
+      // 轨道环微微旋转
+      orbits.forEach((orbit, index) => {
+        orbit.rotation.z += 0.0005 * (index + 1);
+      });
+
+      // 更新行星位置
+      planets.forEach(planetObj => {
+        planetObj.angle += planetObj.speed;
+        planetObj.group.position.set(
+          planetObj.radius * Math.cos(planetObj.angle),
+          0,
+          planetObj.radius * Math.sin(planetObj.angle)
+        );
+
+        // 行星自转
+        planetObj.planet.rotation.y += 0.01;
+        planetObj.glow.rotation.y -= 0.008;
+
+        // 更新卫星
+        planetObj.moons.forEach(moon => {
+          moon.angle += moon.speed;
+          moon.mesh.position.set(
+            moon.radius * Math.cos(moon.angle),
+            0,
+            moon.radius * Math.sin(moon.angle)
+          );
+        });
+      });
+
+      // 更新星尘粒子
+      stardustParticles.forEach(particle => {
+        particle.angle += particle.speed;
+        particle.mesh.position.set(
+          particle.radius * Math.cos(particle.angle),
+          particle.height + Math.sin(time + particle.angle) * 0.3,
+          particle.radius * Math.sin(particle.angle)
+        );
+      });
+
+      // 相机缓慢旋转
+      camera.position.x = 25 * Math.cos(time * 0.05);
+      camera.position.z = 25 * Math.sin(time * 0.05);
+      camera.lookAt(0, 0, 0);
+
+      renderer.render(scene, camera);
+    }
+    animate();
+
+    // 窗口大小变化时自适应
+    window.addEventListener('resize', () => {
+      camera.aspect = window.innerWidth / window.innerHeight;
+      camera.updateProjectionMatrix();
+      renderer.setSize(window.innerWidth, window.innerHeight);
+      renderer.setPixelRatio(window.devicePixelRatio);
+    });
+  </script>
+</body>
+
+</html>
